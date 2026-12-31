@@ -1,6 +1,10 @@
 #include "types.h"
 #include "economy.h"
 #include "farm.h"
+void farm_init(GameWorld *w);
+void farm_use_tool(GameWorld *w, int x, int y);
+void farm_daily_tick(GameWorld *w);
+
 #include "npc.h"
 #include "gfx.h"
 #include "input.h"
