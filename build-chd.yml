@@ -1,0 +1,51 @@
+name: Build PS2 CHD
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ps2dev/ps2dev:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ISO & CHD tools
+        run: |
+          apk add --no-cache cdrkit mame-tools bash || \
+          (apt-get update && apt-get install -y genisoimage mame-tools)
+
+      - name: Compile HARVEST.ELF
+        env:
+          PS2DEV: /usr/local/ps2dev
+          PS2SDK: /usr/local/ps2dev/ps2sdk
+          GSKIT: /usr/local/ps2dev/gsKit
+        run: |
+          export PATH="$PATH:$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PS2SDK/bin"
+          make clean
+          make all
+
+      - name: Build ISO and CHD
+        run: |
+          mkdir -p iso_root
+          cp HARVEST.ELF SYSTEM.CNF iso_root/
+          if command -v mkisofs >/dev/null 2>&1; then
+            mkisofs -l -o HARVEST_HAVOC.iso -V HARVEST_HAVOC -sysid PLAYSTATION iso_root/
+          else
+            genisoimage -l -o HARVEST_HAVOC.iso -V HARVEST_HAVOC -sysid PLAYSTATION iso_root/
+          fi
+          chdman createcd -i HARVEST_HAVOC.iso -o HARVEST_HAVOC.chd
+
+      - name: Upload PS2 Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HARVEST_HAVOC-PS2
+          path: |
+            HARVEST.ELF
+            HARVEST_HAVOC.iso
+            HARVEST_HAVOC.chd
