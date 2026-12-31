@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install ISO tools
-        run: apk add --no-cache cdrkit bash
+        run: apk add --no-cache cdrkit bash make
 
       - name: Compile HARVEST.ELF
         env:
