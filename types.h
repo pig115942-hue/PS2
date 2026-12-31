@@ -52,7 +52,8 @@ typedef enum {
     STATE_MARKET,
     STATE_PAUSE,
     STATE_NPC_DIALOG,
-    STATE_MAP
+    STATE_MAP,
+    STATE_TOWN
 } GameState;
 
 typedef enum {
@@ -193,6 +194,7 @@ typedef struct {
     float    debt;
     int16_t  px, pz;           /* player position on farm/world */
     uint8_t  cursor_x, cursor_y;
+    uint8_t  facing;           /* 0=S, 1=E, 2=N, 3=W */
     ToolType active_tool;
     uint8_t  selected_seed;
     uint16_t seeds[NUM_CROPS];
