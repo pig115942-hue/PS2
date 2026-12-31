@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-iso:
     runs-on: ubuntu-latest
     container:
       image: ps2dev/ps2dev:latest
@@ -15,10 +15,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ISO & CHD tools
-        run: |
-          apk add --no-cache cdrkit mame-tools bash || \
-          (apt-get update && apt-get install -y genisoimage mame-tools)
+      - name: Install ISO tools
+        run: apk add --no-cache cdrkit bash
 
       - name: Compile HARVEST.ELF
         env:
@@ -30,16 +28,37 @@ jobs:
           make clean
           make all
 
-      - name: Build ISO and CHD
+      - name: Build PS2 ISO
         run: |
           mkdir -p iso_root
           cp HARVEST.ELF SYSTEM.CNF iso_root/
-          if command -v mkisofs >/dev/null 2>&1; then
-            mkisofs -l -o HARVEST_HAVOC.iso -V HARVEST_HAVOC -sysid PLAYSTATION iso_root/
-          else
-            genisoimage -l -o HARVEST_HAVOC.iso -V HARVEST_HAVOC -sysid PLAYSTATION iso_root/
-          fi
-          chdman createcd -i HARVEST_HAVOC.iso -o HARVEST_HAVOC.chd
+          mkisofs -l -o HARVEST_HAVOC.iso -V HARVEST_HAVOC -sysid PLAYSTATION iso_root/
+
+      - name: Upload ELF & ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: harvest-iso
+          path: |
+            HARVEST.ELF
+            HARVEST_HAVOC.iso
+
+  build-chd:
+    needs: build-iso
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download ELF & ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: harvest-iso
+
+      - name: Install chdman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mame-tools
+
+      - name: Convert ISO to CHD
+        run: chdman createcd -i HARVEST_HAVOC.iso -o HARVEST_HAVOC.chd
 
       - name: Upload PS2 Build Artifacts
         uses: actions/upload-artifact@v4
