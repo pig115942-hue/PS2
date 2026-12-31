@@ -120,22 +120,69 @@ static void tri3(float x1, float y1, float z1,
     tri_g(a.x, a.y, b.x, b.y, d.x, d.y, c, c, c);
 }
 
-/* Shaded axis-aligned 3D box (top + front-left + front-right visible faces) */
+/* Gouraud-shaded axis-aligned 3D box (sunlit top, AO-darkened base) */
 static void draw_box3(float x, float y, float z, float w, float h, float d,
                       int r, int g, int b, float amb, const GfxState *gs) {
-    uint64_t c_top = shade_rgb(r, g, b, amb * 1.12f, 0x80);
-    uint64_t c_fl  = shade_rgb(r, g, b, amb * 0.78f, 0x80);
-    uint64_t c_fr  = shade_rgb(r, g, b, amb * 0.60f, 0x80);
+    uint64_t c_top1 = shade_rgb(r, g, b, amb * 1.18f, 0x80);
+    uint64_t c_top2 = shade_rgb(r, g, b, amb * 1.04f, 0x80);
+    uint64_t c_fl_t = shade_rgb(r, g, b, amb * 0.86f, 0x80);
+    uint64_t c_fl_b = shade_rgb(r, g, b, amb * 0.62f, 0x80);
+    uint64_t c_fr_t = shade_rgb(r, g, b, amb * 0.66f, 0x80);
+    uint64_t c_fr_b = shade_rgb(r, g, b, amb * 0.44f, 0x80);
 
-    /* Left-front face (+Z) */
-    quad3(x,     y,     z + d,  x + w, y,     z + d,
-          x + w, y + h, z + d,  x,     y + h, z + d, c_fl, gs);
-    /* Right-front face (+X) */
-    quad3(x + w, y,     z,      x + w, y,     z + d,
-          x + w, y + h, z + d,  x + w, y + h, z,     c_fr, gs);
-    /* Top face (+Y) */
-    quad3(x,     y + h, z,      x + w, y + h, z,
-          x + w, y + h, z + d,  x,     y + h, z + d, c_top, gs);
+    /* Left-front face (+Z) with vertical AO gradient */
+    {
+        V2 a = proj(x, y, z + d, gs), b2 = proj(x + w, y, z + d, gs);
+        V2 c = proj(x + w, y + h, z + d, gs), e = proj(x, y + h, z + d, gs);
+        quad_g(a.x, a.y, b2.x, b2.y, c.x, c.y, e.x, e.y, c_fl_b, c_fl_b, c_fl_t, c_fl_t);
+    }
+    /* Right-front face (+X) with vertical AO gradient */
+    {
+        V2 a = proj(x + w, y, z, gs), b2 = proj(x + w, y, z + d, gs);
+        V2 c = proj(x + w, y + h, z + d, gs), e = proj(x + w, y + h, z, gs);
+        quad_g(a.x, a.y, b2.x, b2.y, c.x, c.y, e.x, e.y, c_fr_b, c_fr_b, c_fr_t, c_fr_t);
+    }
+    /* Top face (+Y) with subtle directional gradient */
+    {
+        V2 a = proj(x, y + h, z, gs), b2 = proj(x + w, y + h, z, gs);
+        V2 c = proj(x + w, y + h, z + d, gs), e = proj(x, y + h, z + d, gs);
+        quad_g(a.x, a.y, b2.x, b2.y, c.x, c.y, e.x, e.y, c_top1, c_top2, c_top2, c_top1);
+    }
+}
+
+/* Faceted tapered cylinder / cone segment for silos, windmills, trees */
+static void draw_cyl3(float cx, float y, float cz, float r_bot, float r_top, float h,
+                      int segs, int r, int g, int b, float amb, const GfxState *gs) {
+    const float two_pi = 6.2831853f;
+    for (int i = 0; i < segs; i++) {
+        float a0 = ((float)i / (float)segs) * two_pi;
+        float a1 = ((float)(i + 1) / (float)segs) * two_pi;
+        float c0 = cosf(a0), s0 = sinf(a0);
+        float c1 = cosf(a1), s1 = sinf(a1);
+        /* Draw front-facing half */
+        if (c0 + s0 + c1 + s1 > -0.35f) {
+            float mid = (a0 + a1) * 0.5f;
+            float nl = 0.72f + 0.34f * (-cosf(mid - 0.65f) * 0.5f + 0.5f);
+            uint64_t ct = shade_rgb(r, g, b, amb * nl * 1.08f, 0x80);
+            uint64_t cb = shade_rgb(r, g, b, amb * nl * 0.76f, 0x80);
+            V2 p0 = proj(cx + c0 * r_bot, y, cz + s0 * r_bot, gs);
+            V2 p1 = proj(cx + c1 * r_bot, y, cz + s1 * r_bot, gs);
+            V2 p2 = proj(cx + c1 * r_top, y + h, cz + s1 * r_top, gs);
+            V2 p3 = proj(cx + c0 * r_top, y + h, cz + s0 * r_top, gs);
+            quad_g(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y, cb, cb, ct, ct);
+        }
+    }
+    if (r_top > 0.02f) {
+        V2 ctr = proj(cx, y + h, cz, gs);
+        uint64_t ccap = shade_rgb(r, g, b, amb * 1.15f, 0x80);
+        for (int i = 0; i < segs; i++) {
+            float a0 = ((float)i / (float)segs) * two_pi;
+            float a1 = ((float)(i + 1) / (float)segs) * two_pi;
+            V2 p0 = proj(cx + cosf(a0) * r_top, y + h, cz + sinf(a0) * r_top, gs);
+            V2 p1 = proj(cx + cosf(a1) * r_top, y + h, cz + sinf(a1) * r_top, gs);
+            tri_g(ctr.x, ctr.y, p0.x, p0.y, p1.x, p1.y, ccap, ccap, ccap);
+        }
+    }
 }
 
 /* Public API */
@@ -318,194 +365,253 @@ void gfx_begin_frame(const GameWorld *w, const GfxState *gs) {
     tri_g(430, 280, 595, 182, 700, 280, m_near, m_near, m_near);
 }
 
-/* Tree model (seasonal foliage) */
+/* Rich low-poly tree model (multi-tier pine / organic broadleaf) */
 static void draw_tree(float x, float z, int kind, const GameWorld *w, const GfxState *gs, float amb) {
     float sway = sinf(gs->time * 1.8f + x * 0.9f + z * 0.5f) * 0.06f;
-    /* Shadow */
-    quad3(x - 0.35f, 0.01f, z - 0.35f, x + 0.45f, 0.01f, z - 0.35f,
-          x + 0.45f, 0.01f, z + 0.45f, x - 0.35f, 0.01f, z + 0.45f,
-          rgba(12, 22, 12, 0x2A), gs);
-    /* Trunk */
-    draw_box3(x - 0.12f, 0.0f, z - 0.12f, 0.24f, 0.85f, 0.24f, 118, 82, 52, amb, gs);
+    /* Soft ground shadow */
+    quad3(x - 0.52f, 0.01f, z - 0.42f, x + 0.58f, 0.01f, z - 0.42f,
+          x + 0.58f, 0.01f, z + 0.52f, x - 0.52f, 0.01f, z + 0.52f,
+          rgba(10, 20, 12, 0x2C), gs);
+    /* Tapered faceted trunk with root flare */
+    draw_cyl3(x, 0.0f, z, 0.22f, 0.13f, 0.88f, 6, 114, 78, 48, amb, gs);
 
     int fr = 58, fg = 138, fb = 62;
     if (kind == 1) {
-        if (w->season == SEASON_SPRING) { fr = 236; fg = 152; fb = 178; } /* cherry blossom */
-        else if (w->season == SEASON_SUMMER) { fr = 64; fg = 156; fb = 58; }
-        else if (w->season == SEASON_AUTUMN) { fr = 218; fg = 114; fb = 42; }
-        else { fr = 214; fg = 228; fb = 240; } /* snow cap */
-        draw_box3(x - 0.48f + sway, 0.72f, z - 0.48f, 0.96f, 0.65f, 0.96f, fr, fg, fb, amb, gs);
-        draw_box3(x - 0.32f + sway * 1.4f, 1.25f, z - 0.32f, 0.64f, 0.45f, 0.64f, fr + 14, fg + 14, fb + 10, amb, gs);
+        if (w->season == SEASON_SPRING)      { fr = 240; fg = 158; fb = 186; } /* cherry blossom */
+        else if (w->season == SEASON_SUMMER) { fr = 64;  fg = 158; fb = 58;  }
+        else if (w->season == SEASON_AUTUMN) { fr = 224; fg = 114; fb = 42;  }
+        else                                 { fr = 216; fg = 230; fb = 244; }
+        /* Organic 3-cluster canopy */
+        draw_cyl3(x - 0.26f + sway * 0.8f, 0.72f, z + 0.12f, 0.42f, 0.26f, 0.52f, 6, fr - 10, fg - 10, fb - 6, amb, gs);
+        draw_cyl3(x + 0.26f + sway * 0.9f, 0.78f, z - 0.10f, 0.40f, 0.24f, 0.50f, 6, fr, fg, fb, amb, gs);
+        draw_cyl3(x + sway * 1.4f, 1.08f, z, 0.48f, 0.18f, 0.58f, 6, fr + 14, fg + 14, fb + 10, amb, gs);
     } else {
-        if (w->season == SEASON_WINTER) { fr = 198; fg = 216; fb = 228; }
-        else { fr = 40; fg = 112; fb = 56; }
-        V2 apex = proj(x + sway * 1.5f, 2.05f, z, gs);
-        V2 b1 = proj(x - 0.50f, 0.75f, z + 0.50f, gs);
-        V2 b2 = proj(x + 0.50f, 0.75f, z + 0.50f, gs);
-        V2 b3 = proj(x + 0.50f, 0.75f, z - 0.50f, gs);
-        tri_g(apex.x, apex.y, b1.x, b1.y, b2.x, b2.y,
-              shade_rgb(fr + 20, fg + 24, fb + 12, amb, 0x80),
-              shade_rgb(fr, fg, fb, amb * 0.85f, 0x80),
-              shade_rgb(fr, fg, fb, amb * 0.70f, 0x80));
-        tri_g(apex.x, apex.y, b2.x, b2.y, b3.x, b3.y,
-              shade_rgb(fr + 10, fg + 12, fb + 8, amb, 0x80),
-              shade_rgb(fr, fg, fb, amb * 0.70f, 0x80),
-              shade_rgb(fr, fg, fb, amb * 0.52f, 0x80));
+        if (w->season == SEASON_WINTER) { fr = 198; fg = 218; fb = 232; }
+        else                            { fr = 38;  fg = 114; fb = 56;  }
+        /* 3 stacked tapered pine tiers */
+        draw_cyl3(x + sway * 0.5f, 0.62f, z, 0.64f, 0.12f, 0.68f, 6, fr - 6, fg - 6, fb - 4, amb, gs);
+        draw_cyl3(x + sway * 1.0f, 1.08f, z, 0.52f, 0.10f, 0.64f, 6, fr + 6, fg + 10, fb + 4, amb, gs);
+        draw_cyl3(x + sway * 1.5f, 1.50f, z, 0.36f, 0.02f, 0.60f, 6, fr + 18, fg + 22, fb + 12, amb, gs);
     }
 }
 
-/* Farmhouse + Barn + Silo + Windmill */
+/* Detailed Farmhouse + Gambrel Barn + Octagonal Silo + Tapered Windmill */
 static void draw_buildings(const GameWorld *w, const GfxState *gs, float amb) {
     int night = (w->hour >= 18 || w->hour < 7);
 
-    /* Farmhouse (back-left) */
-    float hx = 0.2f, hz = -2.2f;
-    draw_box3(hx, 0.0f, hz, 2.2f, 0.3f, 1.6f, 130, 126, 118, amb, gs);          /* stone foundation */
-    draw_box3(hx + 0.05f, 0.3f, hz + 0.05f, 2.1f, 1.3f, 1.5f, 224, 206, 174, amb, gs); /* cream walls */
-    /* Pitched terracotta roof */
-    uint64_t roof_f = shade_rgb(176, 68, 48, amb * 1.05f, 0x80);
-    uint64_t roof_s = shade_rgb(138, 48, 34, amb * 0.82f, 0x80);
-    quad3(hx - 0.15f, 1.55f, hz + 1.68f, hx + 2.35f, 1.55f, hz + 1.68f,
-          hx + 2.35f, 2.45f, hz + 0.80f, hx - 0.15f, 2.45f, hz + 0.80f, roof_f, gs);
-    tri3(hx + 2.25f, 1.55f, hz + 0.0f, hx + 2.25f, 1.55f, hz + 1.6f,
-         hx + 2.25f, 2.42f, hz + 0.8f, roof_s, gs);
-    /* Glowing window & door */
-    uint64_t win_col = night ? rgba(255, 224, 120, 0x80) : rgba(110, 168, 212, 0x80);
-    quad3(hx + 0.35f, 0.72f, hz + 1.57f, hx + 0.75f, 0.72f, hz + 1.57f,
-          hx + 0.75f, 1.15f, hz + 1.57f, hx + 0.35f, 1.15f, hz + 1.57f, win_col, gs);
-    quad3(hx + 1.45f, 0.72f, hz + 1.57f, hx + 1.85f, 0.72f, hz + 1.57f,
-          hx + 1.85f, 1.15f, hz + 1.57f, hx + 1.45f, 1.15f, hz + 1.57f, win_col, gs);
-    quad3(hx + 0.96f, 0.30f, hz + 1.57f, hx + 1.32f, 0.30f, hz + 1.57f,
-          hx + 1.32f, 1.10f, hz + 1.57f, hx + 0.96f, 1.10f, hz + 1.57f,
+    /* Farmhouse (back-left) with porch, shutters & chimney */
+    float hx = 0.1f, hz = -2.3f;
+    draw_box3(hx, 0.0f, hz, 2.3f, 0.28f, 1.7f, 134, 128, 120, amb, gs);                 /* stone base */
+    draw_box3(hx + 0.08f, 0.28f, hz + 0.08f, 2.14f, 1.32f, 1.54f, 232, 214, 182, amb, gs); /* cream walls */
+    /* Timber front porch + posts */
+    draw_box3(hx + 0.18f, 0.0f, hz + 1.68f, 1.94f, 0.18f, 0.52f, 136, 94, 58, amb, gs);
+    draw_box3(hx + 0.22f, 0.18f, hz + 2.08f, 0.10f, 0.96f, 0.10f, 118, 80, 48, amb, gs);
+    draw_box3(hx + 1.98f, 0.18f, hz + 2.08f, 0.10f, 0.96f, 0.10f, 118, 80, 48, amb, gs);
+    quad3(hx + 0.05f, 1.12f, hz + 2.22f, hx + 2.25f, 1.12f, hz + 2.22f,
+          hx + 2.25f, 1.48f, hz + 1.62f, hx + 0.05f, 1.48f, hz + 1.62f,
+          shade_rgb(164, 62, 44, amb * 1.02f, 0x80), gs);
+    /* Pitched terracotta roof + white eave trim */
+    uint64_t roof_f = shade_rgb(186, 72, 48, amb * 1.08f, 0x80);
+    uint64_t roof_s = shade_rgb(142, 48, 34, amb * 0.80f, 0x80);
+    quad3(hx - 0.16f, 1.54f, hz + 1.76f, hx + 2.46f, 1.54f, hz + 1.76f,
+          hx + 2.46f, 2.52f, hz + 0.84f, hx - 0.16f, 2.52f, hz + 0.84f, roof_f, gs);
+    tri3(hx + 2.28f, 1.54f, hz + 0.0f, hx + 2.28f, 1.54f, hz + 1.68f,
+         hx + 2.28f, 2.48f, hz + 0.84f, roof_s, gs);
+    /* Glowing windows with shutters & mullions */
+    uint64_t win_col = night ? rgba(255, 226, 122, 0x80) : rgba(112, 174, 218, 0x80);
+    uint64_t shut_col = shade_rgb(68, 118, 86, amb, 0x80);
+    for (int wi = 0; wi < 2; wi++) {
+        float wx0 = hx + (wi == 0 ? 0.36f : 1.48f);
+        quad3(wx0 - 0.08f, 0.72f, hz + 1.63f, wx0 + 0.48f, 0.72f, hz + 1.63f,
+              wx0 + 0.48f, 1.18f, hz + 1.63f, wx0 - 0.08f, 1.18f, hz + 1.63f, shut_col, gs);
+        quad3(wx0, 0.74f, hz + 1.64f, wx0 + 0.40f, 0.74f, hz + 1.64f,
+              wx0 + 0.40f, 1.16f, hz + 1.64f, wx0, 1.16f, hz + 1.64f, win_col, gs);
+        V2 m1 = proj(wx0 + 0.20f, 0.74f, hz + 1.65f, gs), m2 = proj(wx0 + 0.20f, 1.16f, hz + 1.65f, gs);
+        V2 m3 = proj(wx0, 0.95f, hz + 1.65f, gs), m4 = proj(wx0 + 0.40f, 0.95f, hz + 1.65f, gs);
+        gfx_draw_line(m1.x, m1.y, m2.x, m2.y, shade_rgb(92, 62, 42, amb, 0x80));
+        gfx_draw_line(m3.x, m3.y, m4.x, m4.y, shade_rgb(92, 62, 42, amb, 0x80));
+    }
+    /* Front door + lantern glow */
+    quad3(hx + 0.96f, 0.28f, hz + 1.63f, hx + 1.34f, 0.28f, hz + 1.63f,
+          hx + 1.34f, 1.08f, hz + 1.63f, hx + 0.96f, 1.08f, hz + 1.63f,
           shade_rgb(108, 66, 38, amb, 0x80), gs);
-    /* Chimney + animated smoke puffs */
-    draw_box3(hx + 0.3f, 2.0f, hz + 0.4f, 0.32f, 0.85f, 0.32f, 148, 86, 72, amb, gs);
-    for (int i = 0; i < 4; i++) {
-        float t = fmodf(gs->time * 0.55f + (float)i * 0.25f, 1.0f);
-        V2 sp = proj(hx + 0.46f + t * 0.45f, 2.95f + t * 1.4f, hz + 0.56f, gs);
-        float sz = 6.0f + t * 10.0f;
-        gfx_draw_rect(sp.x - sz * 0.5f, sp.y - sz * 0.5f, sz, sz, rgba(225, 225, 232, (int)((1.0f - t) * 70)));
+    if (night) {
+        V2 gl = proj(hx + 1.15f, 0.85f, hz + 1.95f, gs);
+        gfx_draw_rect(gl.x - 24, gl.y - 18, 48, 36, rgba(255, 210, 110, 0x22));
+    }
+    /* Stone chimney + cap + rising smoke puffs */
+    draw_box3(hx + 0.30f, 2.0f, hz + 0.38f, 0.34f, 0.88f, 0.34f, 152, 92, 76, amb, gs);
+    draw_box3(hx + 0.24f, 2.86f, hz + 0.32f, 0.46f, 0.12f, 0.46f, 128, 124, 118, amb, gs);
+    for (int i = 0; i < 5; i++) {
+        float t = fmodf(gs->time * 0.52f + (float)i * 0.20f, 1.0f);
+        V2 sp = proj(hx + 0.47f + t * 0.52f, 3.05f + t * 1.5f, hz + 0.55f, gs);
+        float sz = 5.0f + t * 12.0f;
+        gfx_draw_rect(sp.x - sz * 0.5f, sp.y - sz * 0.5f, sz, sz, rgba(232, 232, 238, (int)((1.0f - t) * 72)));
     }
 
-    /* Red Barn (back-center) */
-    float bx = 3.8f, bz = -2.4f;
-    draw_box3(bx, 0.0f, bz, 2.4f, 1.6f, 1.8f, 168, 48, 42, amb, gs);
-    quad3(bx - 0.12f, 1.55f, bz + 1.92f, bx + 2.52f, 1.55f, bz + 1.92f,
-          bx + 2.52f, 2.55f, bz + 0.90f, bx - 0.12f, 2.55f, bz + 0.90f,
-          shade_rgb(92, 62, 48, amb, 0x80), gs);
-    /* Barn double door */
-    quad3(bx + 0.72f, 0.05f, bz + 1.82f, bx + 1.68f, 0.05f, bz + 1.82f,
-          bx + 1.68f, 1.15f, bz + 1.82f, bx + 0.72f, 1.15f, bz + 1.82f,
-          shade_rgb(132, 34, 30, amb, 0x80), gs);
-    V2 d1 = proj(bx + 0.72f, 0.05f, bz + 1.83f, gs);
-    V2 d2 = proj(bx + 1.68f, 1.15f, bz + 1.83f, gs);
-    V2 d3 = proj(bx + 1.68f, 0.05f, bz + 1.83f, gs);
-    V2 d4 = proj(bx + 0.72f, 1.15f, bz + 1.83f, gs);
-    uint64_t trim = shade_rgb(236, 228, 210, amb, 0x80);
+    /* Classic Red Barn with gambrel (two-slope) roof & loft door */
+    float bx = 3.7f, bz = -2.45f;
+    draw_box3(bx, 0.0f, bz, 2.5f, 1.55f, 1.85f, 174, 48, 40, amb, gs);
+    /* Lower steep gambrel slope */
+    quad3(bx - 0.12f, 1.52f, bz + 1.98f, bx + 2.62f, 1.52f, bz + 1.98f,
+          bx + 2.62f, 2.26f, bz + 1.44f, bx - 0.12f, 2.26f, bz + 1.44f,
+          shade_rgb(104, 68, 52, amb, 0x80), gs);
+    /* Upper shallow gambrel slope */
+    quad3(bx - 0.12f, 2.26f, bz + 1.44f, bx + 2.62f, 2.26f, bz + 1.44f,
+          bx + 2.62f, 2.66f, bz + 0.92f, bx - 0.12f, 2.66f, bz + 0.92f,
+          shade_rgb(126, 84, 62, amb, 0x80), gs);
+    /* Barn double door + white X-trim + loft window */
+    uint64_t trim = shade_rgb(242, 234, 218, amb, 0x80);
+    quad3(bx + 0.72f, 0.04f, bz + 1.87f, bx + 1.78f, 0.04f, bz + 1.87f,
+          bx + 1.78f, 1.12f, bz + 1.87f, bx + 0.72f, 1.12f, bz + 1.87f,
+          shade_rgb(138, 34, 28, amb, 0x80), gs);
+    V2 d1 = proj(bx + 0.72f, 0.04f, bz + 1.88f, gs), d2 = proj(bx + 1.78f, 1.12f, bz + 1.88f, gs);
+    V2 d3 = proj(bx + 1.78f, 0.04f, bz + 1.88f, gs), d4 = proj(bx + 0.72f, 1.12f, bz + 1.88f, gs);
     gfx_draw_line(d1.x, d1.y, d2.x, d2.y, trim);
     gfx_draw_line(d3.x, d3.y, d4.x, d4.y, trim);
+    quad3(bx + 1.05f, 1.24f, bz + 1.87f, bx + 1.45f, 1.24f, bz + 1.87f,
+          bx + 1.45f, 1.50f, bz + 1.87f, bx + 1.05f, 1.50f, bz + 1.87f,
+          night ? rgba(255, 210, 108, 0x80) : shade_rgb(56, 40, 32, amb, 0x80), gs);
 
-    /* Grain Silo */
-    draw_box3(6.6f, 0.0f, -2.1f, 0.95f, 2.8f, 0.95f, 186, 192, 198, amb, gs);
-    draw_box3(6.55f, 2.8f, -2.15f, 1.05f, 0.35f, 1.05f, 128, 136, 148, amb, gs);
+    /* Octagonal Grain Silo with dome roof & steel rings */
+    float scx = 7.05f, scz = -1.68f;
+    draw_cyl3(scx, 0.0f, scz, 0.56f, 0.54f, 2.75f, 8, 192, 198, 206, amb, gs);
+    draw_cyl3(scx, 0.85f, scz, 0.58f, 0.58f, 0.08f, 8, 118, 126, 138, amb, gs);
+    draw_cyl3(scx, 1.75f, scz, 0.57f, 0.57f, 0.08f, 8, 118, 126, 138, amb, gs);
+    draw_cyl3(scx, 2.75f, scz, 0.58f, 0.36f, 0.36f, 8, 146, 156, 168, amb, gs);
+    draw_cyl3(scx, 3.11f, scz, 0.36f, 0.04f, 0.24f, 8, 162, 172, 184, amb, gs);
 
-    /* Windmill (rotating sails) */
-    float wx = 8.4f, wz = -1.6f;
-    draw_box3(wx - 0.38f, 0.0f, wz - 0.38f, 0.76f, 2.5f, 0.76f, 214, 196, 166, amb, gs);
-    draw_box3(wx - 0.44f, 2.5f, wz - 0.44f, 0.88f, 0.35f, 0.88f, 148, 62, 46, amb, gs);
-    V2 hub = proj(wx, 2.25f, wz + 0.45f, gs);
+    /* Tapered Windmill with conical roof & timber-framed sails */
+    float wx = 8.6f, wz = -1.55f;
+    draw_cyl3(wx, 0.0f, wz, 0.52f, 0.34f, 2.48f, 8, 218, 200, 170, amb, gs);
+    draw_cyl3(wx, 2.48f, wz, 0.44f, 0.04f, 0.58f, 8, 158, 62, 46, amb, gs);
+    V2 hub = proj(wx, 2.22f, wz + 0.42f, gs);
     float spin = gs->time * (w->weather == WEATHER_STORM ? 3.4f : 1.0f);
     for (int i = 0; i < 4; i++) {
         float ang = spin + i * 1.570796f;
         float ca = cosf(ang), sa = sinf(ang);
-        float tx = hub.x + ca * 42.0f * gs->cam_zoom;
-        float ty = hub.y + sa * 42.0f * gs->cam_zoom;
-        gfx_draw_line(hub.x, hub.y, tx, ty, shade_rgb(122, 82, 48, amb, 0x80));
-        float px = -sa * 8.0f * gs->cam_zoom;
-        float py =  ca * 8.0f * gs->cam_zoom;
-        quad_g(hub.x + ca * 10.0f, hub.y + sa * 10.0f,
+        float tx = hub.x + ca * 44.0f * gs->cam_zoom;
+        float ty = hub.y + sa * 44.0f * gs->cam_zoom;
+        float px = -sa * 9.0f * gs->cam_zoom;
+        float py =  ca * 9.0f * gs->cam_zoom;
+        quad_g(hub.x + ca * 9.0f, hub.y + sa * 9.0f,
                tx, ty, tx + px, ty + py,
-               hub.x + ca * 10.0f + px, hub.y + sa * 10.0f + py,
-               shade_rgb(242, 232, 206, amb, 0x80), shade_rgb(225, 212, 182, amb, 0x80),
-               shade_rgb(218, 205, 175, amb, 0x80), shade_rgb(235, 224, 196, amb, 0x80));
+               hub.x + ca * 9.0f + px, hub.y + sa * 9.0f + py,
+               shade_rgb(246, 236, 212, amb, 0x80), shade_rgb(228, 214, 182, amb, 0x80),
+               shade_rgb(212, 198, 166, amb, 0x80), shade_rgb(232, 220, 190, amb, 0x80));
+        gfx_draw_line(hub.x, hub.y, tx, ty, shade_rgb(108, 70, 40, amb, 0x80));
+        gfx_draw_line(hub.x + ca * 26.0f * gs->cam_zoom, hub.y + sa * 26.0f * gs->cam_zoom,
+                      hub.x + ca * 26.0f * gs->cam_zoom + px, hub.y + sa * 26.0f * gs->cam_zoom + py,
+                      shade_rgb(142, 98, 58, amb, 0x80));
     }
-    gfx_draw_rect(hub.x - 3, hub.y - 3, 6, 6, shade_rgb(80, 52, 32, amb, 0x80));
+    gfx_draw_rect(hub.x - 4, hub.y - 4, 8, 8, shade_rgb(76, 48, 28, amb, 0x80));
 }
 
-/* Crop 3D visual by growth stage & crop family */
+/* Detailed per-crop 3D visuals with harvest indicator */
 static void draw_crop3(const FarmPlot *p, int x, int z, const GfxState *gs, float amb) {
     float cx = (float)x + 0.5f;
     float cz = (float)z + 0.5f;
-    float sway = sinf(gs->time * 2.6f + x * 0.7f + z * 0.9f) * 0.04f;
+    float sway = sinf(gs->time * 2.6f + x * 0.7f + z * 0.9f) * 0.045f;
     int s = p->growth_stage;
 
     if (p->diseased) {
-        draw_box3(cx - 0.16f, 0.08f, cz - 0.16f, 0.32f, 0.28f + s * 0.05f, 0.32f, 152, 74, 58, amb, gs);
+        draw_cyl3(cx, 0.07f, cz, 0.18f, 0.08f, 0.28f + s * 0.05f, 5, 148, 72, 54, amb, gs);
         return;
     }
 
     if (s == 0) {
-        /* Freshly planted seed mounds */
         for (int i = -1; i <= 1; i++) {
-            draw_box3(cx + i * 0.20f - 0.05f, 0.06f, cz - 0.05f, 0.10f, 0.06f, 0.10f, 196, 166, 102, amb, gs);
+            draw_box3(cx + i * 0.22f - 0.05f, 0.06f, cz - 0.05f, 0.10f, 0.06f, 0.10f, 202, 170, 102, amb, gs);
         }
         return;
     }
 
-    int cr = 88, cg = 186, cb = 68;
     int cid = p->crop_id;
-    if (s >= 4) {
-        if (cid == 0 || cid == 8 || cid == 4)      { cr = 238; cg = 196; cb = 62; }  /* Wheat/Barley/Sunflower */
-        else if (cid == 1)                          { cr = 232; cg = 188; cb = 52; }  /* Corn */
-        else if (cid == 2 || cid == 11 || cid == 14){ cr = 224; cg = 58;  cb = 52; }  /* Tomato/Berry/Pepper */
-        else if (cid == 7)                          { cr = 234; cg = 128; cb = 36; }  /* Pumpkin */
-        else if (cid == 12)                         { cr = 56;  cg = 158; cb = 74; }  /* Watermelon */
-        else if (cid == 16)                         { cr = 132; cg = 62;  cb = 172; } /* Grapes */
-        else if (cid == 18)                         { cr = 112; cg = 68;  cb = 46; }  /* Coffee */
-        else                                        { cr = 136; cg = 212; cb = 82; }
-    }
+    float h = 0.15f + s * 0.15f;
 
-    float h = 0.14f + s * 0.14f;
-    float w = 0.18f + s * 0.09f;
-    draw_box3(cx - w * 0.5f + sway * 0.5f, 0.06f, cz - w * 0.5f, w, h, w,
-              s >= 4 ? cr : 76, s >= 4 ? cg : 168, s >= 4 ? cb : 62, amb, gs);
-
-    if (s >= 3) {
-        /* Shimmering ripe top / fruit cluster */
-        draw_box3(cx - 0.14f + sway, 0.06f + h, cz - 0.14f, 0.28f, 0.22f, 0.28f, cr, cg, cb, amb, gs);
-        if (s >= 4) {
-            float pulse = 0.5f + 0.5f * sinf(gs->time * 5.0f + x + z);
-            V2 sp = proj(cx, 0.25f + h + pulse * 0.10f, cz, gs);
-            gfx_draw_rect(sp.x - 2, sp.y - 2, 4, 4, rgba(255, 245, 160, (int)(45 + pulse * 60)));
+    if (s < 4) {
+        /* Multi-leaf sprout / growing stalk */
+        draw_cyl3(cx + sway * 0.4f, 0.06f, cz, 0.08f + s * 0.04f, 0.14f + s * 0.04f, h, 5, 74, 172, 62, amb, gs);
+        if (s >= 2) {
+            draw_box3(cx - 0.18f + sway, 0.12f + h * 0.5f, cz - 0.05f, 0.36f, 0.07f, 0.10f, 88, 192, 68, amb, gs);
         }
+        return;
     }
+
+    /* Stage 4: distinct ripe crop models! */
+    if (cid == 7) {
+        /* Ribbed plump pumpkin + green curl stem */
+        draw_cyl3(cx, 0.06f, cz, 0.28f, 0.26f, 0.30f, 6, 236, 126, 32, amb, gs);
+        draw_box3(cx - 0.05f, 0.35f, cz - 0.05f, 0.10f, 0.14f, 0.10f, 58, 134, 48, amb, gs);
+    } else if (cid == 0 || cid == 8) {
+        /* Clustered golden wheat/barley sheaves */
+        for (int i = -1; i <= 1; i++) {
+            float ox = cx + i * 0.18f;
+            draw_cyl3(ox + sway, 0.06f, cz, 0.07f, 0.10f, 0.58f, 5, 240, 198, 62, amb, gs);
+        }
+    } else if (cid == 1 || cid == 4) {
+        /* Tall Corn / Sunflower */
+        draw_box3(cx - 0.05f, 0.06f, cz - 0.05f, 0.10f, 0.72f, 0.10f, 76, 154, 52, amb, gs);
+        draw_cyl3(cx + sway, 0.72f, cz, 0.22f, 0.18f, 0.14f, 6, 244, 206, 48, amb, gs);
+        if (cid == 4) draw_cyl3(cx + sway, 0.76f, cz, 0.11f, 0.08f, 0.12f, 6, 92, 58, 32, amb, gs);
+    } else if (cid == 2 || cid == 11 || cid == 14) {
+        /* Bushy vine with red ripe tomatoes / berries / peppers */
+        draw_cyl3(cx, 0.06f, cz, 0.24f, 0.20f, 0.42f, 6, 62, 148, 56, amb, gs);
+        draw_box3(cx - 0.18f, 0.22f, cz + 0.10f, 0.14f, 0.14f, 0.14f, 228, 52, 48, amb, gs);
+        draw_box3(cx + 0.08f, 0.34f, cz - 0.08f, 0.14f, 0.14f, 0.14f, 236, 66, 56, amb, gs);
+    } else if (cid == 16) {
+        /* Grape trellis + purple clusters */
+        draw_box3(cx - 0.24f, 0.06f, cz - 0.04f, 0.06f, 0.74f, 0.08f, 118, 82, 48, amb, gs);
+        draw_box3(cx + 0.18f, 0.06f, cz - 0.04f, 0.06f, 0.74f, 0.08f, 118, 82, 48, amb, gs);
+        draw_box3(cx - 0.24f, 0.62f, cz - 0.06f, 0.48f, 0.16f, 0.12f, 66, 148, 54, amb, gs);
+        draw_box3(cx - 0.12f, 0.36f, cz + 0.04f, 0.16f, 0.24f, 0.14f, 136, 58, 178, amb, gs);
+    } else {
+        draw_cyl3(cx + sway, 0.06f, cz, 0.24f, 0.16f, 0.46f, 6, 138, 214, 82, amb, gs);
+    }
+
+    /* Bobbing golden harvest-ready arrow */
+    float pulse = 0.5f + 0.5f * sinf(gs->time * 5.2f + x + z);
+    V2 sp = proj(cx, 0.92f + pulse * 0.16f, cz, gs);
+    tri_g(sp.x, sp.y + 6.0f, sp.x - 5.0f, sp.y - 2.0f, sp.x + 5.0f, sp.y - 2.0f,
+          rgba(255, 224, 68, 0x7E), rgba(255, 246, 150, 0x78), rgba(255, 246, 150, 0x78));
 }
 
-/* Animated low-poly farmer character */
+/* Detailed animated low-poly farmer character */
 static void draw_farmer(const GfxState *gs, float amb) {
     float x = gs->player_vx + 0.5f;
     float z = gs->player_vz + 0.5f;
-    float bob = fabsf(sinf(gs->walk_phase)) * 0.10f;
-    float swing = gs->swing_timer > 0.0f ? sinf(gs->swing_timer * 18.0f) * 0.35f : 0.0f;
+    float bob = fabsf(sinf(gs->walk_phase)) * 0.09f;
+    float stride = sinf(gs->walk_phase) * 0.12f;
+    float swing = gs->swing_timer > 0.0f ? sinf(gs->swing_timer * 18.0f) * 0.38f : 0.0f;
 
     /* Ground drop shadow */
-    quad3(x - 0.28f, 0.07f, z - 0.28f, x + 0.28f, 0.07f, z - 0.28f,
-          x + 0.28f, 0.07f, z + 0.28f, x - 0.28f, 0.07f, z + 0.28f,
-          rgba(0, 0, 0, 0x36), gs);
+    quad3(x - 0.32f, 0.07f, z - 0.28f, x + 0.32f, 0.07f, z - 0.28f,
+          x + 0.32f, 0.07f, z + 0.32f, x - 0.32f, 0.07f, z + 0.32f,
+          rgba(0, 0, 0, 0x38), gs);
 
-    /* Boots */
-    draw_box3(x - 0.16f, 0.06f, z - 0.10f, 0.13f, 0.18f, 0.20f, 78, 52, 34, amb, gs);
-    draw_box3(x + 0.03f, 0.06f, z - 0.10f, 0.13f, 0.18f, 0.20f, 78, 52, 34, amb, gs);
-    /* Blue overalls torso */
-    draw_box3(x - 0.20f, 0.24f + bob, z - 0.16f, 0.40f, 0.48f, 0.32f, 52, 102, 186, amb, gs);
-    /* Head */
-    draw_box3(x - 0.16f, 0.72f + bob, z - 0.16f, 0.32f, 0.30f, 0.32f, 242, 198, 158, amb, gs);
-    /* Wide-brim straw hat */
-    draw_box3(x - 0.28f, 0.98f + bob, z - 0.28f, 0.56f, 0.08f, 0.56f, 232, 192, 86, amb, gs);
-    draw_box3(x - 0.16f, 1.06f + bob, z - 0.16f, 0.32f, 0.16f, 0.32f, 212, 168, 62, amb, gs);
-    /* Tool swing indicator */
+    /* Alternating boots & legs */
+    draw_box3(x - 0.16f, 0.06f, z - 0.10f + stride, 0.13f, 0.22f, 0.20f, 78, 50, 32, amb, gs);
+    draw_box3(x + 0.03f, 0.06f, z - 0.10f - stride, 0.13f, 0.22f, 0.20f, 78, 50, 32, amb, gs);
+    /* Red shirt + blue denim overalls + gold buckle */
+    draw_box3(x - 0.20f, 0.26f + bob, z - 0.15f, 0.40f, 0.44f, 0.30f, 52, 102, 188, amb, gs);
+    draw_box3(x - 0.14f, 0.56f + bob, z - 0.16f, 0.28f, 0.14f, 0.32f, 198, 62, 54, amb, gs); /* neckerchief */
+    /* Arms */
+    draw_box3(x - 0.30f, 0.38f + bob, z - 0.08f, 0.11f, 0.30f, 0.14f, 232, 188, 148, amb, gs);
+    draw_box3(x + 0.19f, 0.38f + bob + swing * 0.25f, z - 0.06f, 0.11f, 0.30f, 0.14f, 232, 188, 148, amb, gs);
+    /* Head + subtle eyes */
+    draw_box3(x - 0.16f, 0.70f + bob, z - 0.16f, 0.32f, 0.30f, 0.32f, 244, 202, 162, amb, gs);
+    quad3(x - 0.08f, 0.82f + bob, z + 0.17f, x - 0.04f, 0.82f + bob, z + 0.17f,
+          x - 0.04f, 0.87f + bob, z + 0.17f, x - 0.08f, 0.87f + bob, z + 0.17f, rgba(32, 26, 22, 0x80), gs);
+    quad3(x + 0.04f, 0.82f + bob, z + 0.17f, x + 0.08f, 0.82f + bob, z + 0.17f,
+          x + 0.08f, 0.87f + bob, z + 0.17f, x + 0.04f, 0.87f + bob, z + 0.17f, rgba(32, 26, 22, 0x80), gs);
+    /* Wide-brim straw hat + red ribbon band */
+    draw_cyl3(x, 0.98f + bob, z, 0.36f, 0.30f, 0.06f, 8, 234, 194, 88, amb, gs);
+    draw_cyl3(x, 1.03f + bob, z, 0.20f, 0.20f, 0.05f, 8, 198, 56, 48, amb, gs);
+    draw_cyl3(x, 1.08f + bob, z, 0.19f, 0.15f, 0.16f, 8, 218, 174, 68, amb, gs);
+    /* Held tool swing */
     if (gs->swing_timer > 0.0f) {
-        draw_box3(x + 0.22f, 0.38f + bob + swing * 0.4f, z + 0.12f, 0.10f, 0.45f, 0.10f, 190, 196, 205, amb, gs);
+        draw_box3(x + 0.24f, 0.42f + bob + swing * 0.45f, z + 0.10f, 0.07f, 0.52f, 0.07f, 132, 92, 54, amb, gs);
+        draw_box3(x + 0.18f, 0.88f + bob + swing * 0.45f, z + 0.06f, 0.20f, 0.09f, 0.14f, 200, 208, 218, amb, gs);
     }
 }
 
@@ -626,13 +732,20 @@ void gfx_render_world_3d(const GameWorld *w, const GfxState *gs, int show_cursor
         gfx_draw_rect(lp.x - 18, lp.y - 18, 36, 36, rgba(255, 218, 110, 0x24));
     }
 
-    /* Wildlife: roaming farm sheep near barn */
+    /* Wildlife: detailed fluffy roaming farm sheep near barn */
     {
         float sx = 5.4f + sinf(gs->time * 0.45f) * 1.1f;
         float sz = -0.85f + cosf(gs->time * 0.32f) * 0.25f;
         float sbob = fabsf(sinf(gs->time * 3.2f)) * 0.04f;
-        draw_box3(sx, 0.18f + sbob, sz, 0.52f, 0.34f, 0.34f, 240, 238, 228, amb, gs);
-        draw_box3(sx + 0.42f, 0.28f + sbob, sz + 0.06f, 0.22f, 0.22f, 0.22f, 68, 62, 58, amb, gs);
+        /* 4 legs */
+        draw_box3(sx + 0.06f, 0.0f, sz + 0.04f, 0.08f, 0.20f, 0.08f, 58, 52, 48, amb, gs);
+        draw_box3(sx + 0.38f, 0.0f, sz + 0.04f, 0.08f, 0.20f, 0.08f, 58, 52, 48, amb, gs);
+        draw_box3(sx + 0.06f, 0.0f, sz + 0.22f, 0.08f, 0.20f, 0.08f, 58, 52, 48, amb, gs);
+        draw_box3(sx + 0.38f, 0.0f, sz + 0.22f, 0.08f, 0.20f, 0.08f, 58, 52, 48, amb, gs);
+        /* Fluffy layered wool body + head + tail */
+        draw_cyl3(sx + 0.26f, 0.18f + sbob, sz + 0.17f, 0.26f, 0.24f, 0.30f, 6, 244, 242, 232, amb, gs);
+        draw_box3(sx + 0.44f, 0.28f + sbob, sz + 0.08f, 0.22f, 0.20f, 0.18f, 66, 60, 56, amb, gs);
+        draw_box3(sx - 0.02f, 0.30f + sbob, sz + 0.13f, 0.10f, 0.10f, 0.10f, 244, 242, 232, amb, gs);
     }
 
     /* Wildlife: gliding birds in the sky */
