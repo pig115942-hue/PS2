@@ -10,7 +10,8 @@ EE_OBJS = \
 	npc.o \
 	gfx.o \
 	input.o \
-	save.o
+	save.o \
+	audio.o
 
 EE_CFLAGS += -O2 -Wall -Wno-unused-parameter -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -I$(GSKIT)/include -I.
 EE_LDFLAGS += -L$(PS2SDK)/ee/lib -L$(GSKIT)/lib

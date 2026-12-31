@@ -3,6 +3,15 @@
 
 #include "types.h"
 
+#define MAX_VFX_PARTICLES 24
+
+typedef struct {
+    float x, y, z;
+    float vx, vy, vz;
+    float life;
+    uint8_t kind; /* 0=soil, 1=water, 2=gold/harvest, 3=coin */
+} VfxParticle;
+
 typedef struct {
     float time;
     float cam_yaw;          /* subtle camera rotation angle (radians) */
@@ -15,11 +24,13 @@ typedef struct {
     float toast_timer;
     char  toast_msg[64];
     uint8_t toast_kind;     /* 0=info, 1=good, 2=warn */
+    VfxParticle vfx[MAX_VFX_PARTICLES];
 } GfxState;
 
 void gfx_init(void);
 void gfx_reset_state(GfxState *gs, const GameWorld *w);
 void gfx_toast(GfxState *gs, const char *msg, uint8_t kind);
+void gfx_spawn_burst(GfxState *gs, float x, float y, float z, uint8_t kind);
 void gfx_update(GfxState *gs, const GameWorld *w, float dt);
 
 void gfx_begin_frame(const GameWorld *w, const GfxState *gs);
@@ -30,12 +41,15 @@ void gfx_draw_text(float x, float y, const char *str, uint64_t color);
 void gfx_draw_text_scaled(float x, float y, float scale, const char *str, uint64_t color);
 
 void gfx_render_world_3d(const GameWorld *w, const GfxState *gs, int show_cursor);
-void gfx_render_title(const GameWorld *w, const GfxState *gs, int menu_idx);
+void gfx_render_title(const GameWorld *w, const GfxState *gs, int menu_idx, int difficulty);
 void gfx_render_hud(const GameWorld *w, const GfxState *gs);
 void gfx_render_market(const GameWorld *w, const GfxState *gs, int selected_crop);
 void gfx_render_map(const GameWorld *w, const GfxState *gs, int selected_loc);
 void gfx_render_npc_dialog(const GameWorld *w, const GfxState *gs, int npc_idx);
-void gfx_render_pause(int menu_idx, const char *status_msg);
+void gfx_render_bank(const GameWorld *w, int menu_idx);
+void gfx_render_goals(const GameWorld *w);
+void gfx_render_help(void);
+void gfx_render_pause(int menu_idx, int save_slot, const char *status_msg);
 void gfx_end_frame(void);
 
 #endif

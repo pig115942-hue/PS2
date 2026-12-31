@@ -175,6 +175,24 @@ void gfx_toast(GfxState *gs, const char *msg, uint8_t kind) {
     gs->toast_timer = 2.6f;
 }
 
+void gfx_spawn_burst(GfxState *gs, float x, float y, float z, uint8_t kind) {
+    int spawned = 0;
+    for (int i = 0; i < MAX_VFX_PARTICLES && spawned < 8; i++) {
+        if (gs->vfx[i].life <= 0.0f) {
+            float ang = (float)spawned * 0.785398f;
+            gs->vfx[i].x = x;
+            gs->vfx[i].y = y;
+            gs->vfx[i].z = z;
+            gs->vfx[i].vx = cosf(ang) * 1.4f;
+            gs->vfx[i].vy = 2.2f + (float)(spawned % 3) * 0.6f;
+            gs->vfx[i].vz = sinf(ang) * 1.4f;
+            gs->vfx[i].life = 0.65f;
+            gs->vfx[i].kind = kind;
+            spawned++;
+        }
+    }
+}
+
 void gfx_update(GfxState *gs, const GameWorld *w, float dt) {
     gs->time += dt;
     /* Smoothly move farmer avatar toward cursor */
@@ -196,6 +214,15 @@ void gfx_update(GfxState *gs, const GameWorld *w, float dt) {
     }
     if (gs->toast_timer > 0.0f) {
         gs->toast_timer -= dt;
+    }
+    for (int i = 0; i < MAX_VFX_PARTICLES; i++) {
+        if (gs->vfx[i].life > 0.0f) {
+            gs->vfx[i].life -= dt;
+            gs->vfx[i].x += gs->vfx[i].vx * dt;
+            gs->vfx[i].y += gs->vfx[i].vy * dt;
+            gs->vfx[i].z += gs->vfx[i].vz * dt;
+            gs->vfx[i].vy -= 6.0f * dt;
+        }
     }
     gs->ticker_x -= dt * 65.0f;
     if (gs->ticker_x < -900.0f) gs->ticker_x = SCR_W;
@@ -582,6 +609,55 @@ void gfx_render_world_3d(const GameWorld *w, const GfxState *gs, int show_cursor
     draw_tree(-0.6f, FARM_H + 0.3f, 1, w, gs, amb);
     draw_tree(FARM_W + 0.4f, FARM_H + 0.2f, 0, w, gs, amb);
 
+    /* Wooden bridge across the river */
+    draw_box3(-2.75f, 0.14f, 3.2f, 1.95f, 0.12f, 1.2f, 146, 104, 62, amb, gs);
+    draw_box3(-2.75f, 0.26f, 3.2f, 1.95f, 0.18f, 0.08f, 122, 82, 46, amb, gs);
+    draw_box3(-2.75f, 0.26f, 4.32f, 1.95f, 0.18f, 0.08f, 122, 82, 46, amb, gs);
+
+    /* Hay bales beside the barn */
+    draw_box3(3.1f, 0.0f, -0.9f, 0.65f, 0.42f, 0.45f, 224, 192, 92, amb, gs);
+    draw_box3(3.25f, 0.42f, -0.85f, 0.55f, 0.36f, 0.40f, 212, 178, 76, amb, gs);
+
+    /* Glowing lantern post by the path */
+    draw_box3(-0.35f, 0.0f, 3.55f, 0.12f, 1.45f, 0.12f, 92, 68, 46, amb, gs);
+    draw_box3(-0.42f, 1.38f, 3.48f, 0.26f, 0.24f, 0.26f, 255, 224, 118, 1.0f, gs);
+    if (w->hour >= 18 || w->hour < 7) {
+        V2 lp = proj(-0.29f, 1.48f, 3.61f, gs);
+        gfx_draw_rect(lp.x - 18, lp.y - 18, 36, 36, rgba(255, 218, 110, 0x24));
+    }
+
+    /* Wildlife: roaming farm sheep near barn */
+    {
+        float sx = 5.4f + sinf(gs->time * 0.45f) * 1.1f;
+        float sz = -0.85f + cosf(gs->time * 0.32f) * 0.25f;
+        float sbob = fabsf(sinf(gs->time * 3.2f)) * 0.04f;
+        draw_box3(sx, 0.18f + sbob, sz, 0.52f, 0.34f, 0.34f, 240, 238, 228, amb, gs);
+        draw_box3(sx + 0.42f, 0.28f + sbob, sz + 0.06f, 0.22f, 0.22f, 0.22f, 68, 62, 58, amb, gs);
+    }
+
+    /* Wildlife: gliding birds in the sky */
+    for (int i = 0; i < 3; i++) {
+        float bx = fmodf((float)(i * 210) + gs->time * (28.0f + i * 6.0f), SCR_W + 60.0f) - 30.0f;
+        float by = 68.0f + (float)(i * 22) + sinf(gs->time * 3.0f + i) * 6.0f;
+        float flap = sinf(gs->time * 10.0f + i) * 4.0f;
+        uint64_t bc = rgba(48, 52, 62, 0x78);
+        gfx_draw_line(bx - 6, by + flap, bx, by, bc);
+        gfx_draw_line(bx, by, bx + 6, by + flap, bc);
+    }
+
+    /* Burst VFX particles (soil, water, harvest sparkles, gold coins) */
+    for (int i = 0; i < MAX_VFX_PARTICLES; i++) {
+        const VfxParticle *pt = &gs->vfx[i];
+        if (pt->life > 0.0f) {
+            V2 sp = proj(pt->x, pt->y, pt->z, gs);
+            uint64_t pc = rgba(255, 224, 90, 0x78);
+            if (pt->kind == 0) pc = rgba(146, 98, 58, 0x78);
+            else if (pt->kind == 1) pc = rgba(92, 188, 255, 0x78);
+            else if (pt->kind == 3) pc = rgba(255, 212, 48, 0x80);
+            gfx_draw_rect(sp.x - 2.5f, sp.y - 2.5f, 5, 5, pc);
+        }
+    }
+
     /* Dynamic Weather Particles */
     if (w->weather == WEATHER_RAIN || w->weather == WEATHER_STORM) {
         uint64_t rc = rgba(185, 218, 255, 0x48);
@@ -612,7 +688,8 @@ void gfx_render_world_3d(const GameWorld *w, const GfxState *gs, int show_cursor
     }
 }
 
-void gfx_render_title(const GameWorld *w, const GfxState *gs, int menu_idx) {
+void gfx_render_title(const GameWorld *w, const GfxState *gs, int menu_idx, int difficulty) {
+    static const char *diff_names[3] = { "EASY ($1200)", "NORMAL ($650)", "TYCOON ($350 + DEBT)" };
     /* Live animated 3D farm runs behind the title! */
     gfx_render_world_3d(w, gs, 0);
     gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(10, 16, 22, 0x2C));
@@ -625,22 +702,23 @@ void gfx_render_title(const GameWorld *w, const GfxState *gs, int menu_idx) {
     /* Title emblem with drop shadow */
     gfx_draw_text_scaled(132, 66, 1.15f, "HARVEST & HAVOC", shadow);
     gfx_draw_text_scaled(128, 62, 1.15f, "HARVEST & HAVOC", gold);
-    gfx_draw_text_scaled(174, 114, 0.50f, "PLAYSTATION 2  •  ECONOMIC FARMING SIM", white);
+    gfx_draw_text_scaled(168, 114, 0.48f, "PLAYSTATION 2  •  ECONOMIC FARMING SIM", white);
 
     /* Sleek PS2 glass menu box */
-    gfx_draw_rect_border(206, 210, 228, 124, rgba(14, 20, 28, 0x5C), rgba(245, 208, 92, 0x60));
-    gfx_draw_text_scaled(238, 228, 0.58f, menu_idx == 0 ? ">  NEW GAME" : "   NEW GAME",
+    gfx_draw_rect_border(184, 200, 272, 164, rgba(14, 20, 28, 0x62), rgba(245, 208, 92, 0x64));
+    gfx_draw_text_scaled(218, 218, 0.56f, menu_idx == 0 ? ">  NEW GAME" : "   NEW GAME",
                          menu_idx == 0 ? gold : dim);
-    gfx_draw_text_scaled(238, 260, 0.58f, menu_idx == 1 ? ">  CONTINUE" : "   CONTINUE",
+    gfx_draw_text_scaled(218, 250, 0.56f, menu_idx == 1 ? ">  CONTINUE" : "   CONTINUE",
                          menu_idx == 1 ? gold : dim);
-    gfx_draw_text_scaled(238, 292, 0.58f, menu_idx == 2 ? ">  MARKET DEMO" : "   MARKET DEMO",
+    gfx_draw_text_scaled(218, 282, 0.56f, menu_idx == 2 ? ">  MARKET DEMO" : "   MARKET DEMO",
                          menu_idx == 2 ? gold : dim);
+    gfx_draw_text_scaled(204, 324, 0.43f, diff_names[difficulty % 3], rgba(110, 232, 148, 0x80));
 
     /* Footer */
     gfx_draw_rect(0, 410, SCR_W, 38, rgba(12, 16, 22, 0x58));
-    draw_ps_btn(210, 421, "X", rgba(58, 118, 224, 0x80));
-    gfx_draw_text(232, 421, "Select", white);
-    gfx_draw_text(318, 421, "D-Pad: Navigate", dim);
+    draw_ps_btn(160, 421, "X", rgba(58, 118, 224, 0x80));
+    gfx_draw_text(182, 421, "Start", white);
+    gfx_draw_text(256, 421, "L/R: Difficulty   U/D: Select", dim);
 }
 
 void gfx_render_hud(const GameWorld *w, const GfxState *gs) {
@@ -806,27 +884,122 @@ void gfx_render_map(const GameWorld *w, const GfxState *gs, int selected_loc) {
     char buf[128];
 
     gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(12, 20, 18, 0x7A));
-    gfx_draw_rect_border(24, 20, 592, 408, rgba(16, 24, 28, 0x80), rgba(255, 216, 88, 0x60));
-    gfx_draw_text_scaled(40, 32, 0.58f, "VALLEY MAP & NPC DIRECTORY", gold);
+    gfx_draw_rect_border(20, 18, 600, 412, rgba(16, 24, 28, 0x80), rgba(255, 216, 88, 0x60));
+    gfx_draw_text_scaled(36, 28, 0.56f, "VALLEY MAP & NPC DIRECTORY", gold);
 
-    for (int i = 0; i < 8; i++) {
-        int idx = i;
-        snprintf(buf, sizeof(buf), "%s %s", idx == selected_loc ? ">" : " ", g_locations[idx].name);
-        gfx_draw_text_scaled(40, 74 + i * 26, 0.46f, buf, idx == selected_loc ? gold : white);
+    /* Illustrated top-down minimap (right side) */
+    gfx_draw_rect_border(312, 62, 290, 224, rgba(44, 86, 52, 0x80), rgba(140, 180, 148, 0x55));
+    /* River curve */
+    gfx_draw_rect(352, 64, 26, 220, rgba(54, 132, 204, 0x80));
+    /* Forest patch */
+    gfx_draw_rect(318, 68, 32, 92, rgba(28, 64, 36, 0x80));
+    /* Train track */
+    gfx_draw_line(314, 198, 600, 198, rgba(152, 132, 108, 0x80));
+    /* Location pins */
+    for (int i = 0; i < NUM_LOCATIONS; i++) {
+        float px = 448.0f + (float)g_locations[i].x * 1.9f;
+        float py = 182.0f + (float)g_locations[i].z * 1.6f;
+        if (px < 322) px = 322; if (px > 590) px = 590;
+        if (py < 74)  py = 74;  if (py > 274) py = 274;
+        uint64_t pc = (i == selected_loc) ? gold : (g_locations[i].is_hidden ? rgba(210, 96, 228, 0x80) : white);
+        float sz = (i == selected_loc) ? 9.0f : 5.0f;
+        gfx_draw_rect(px - sz * 0.5f, py - sz * 0.5f, sz, sz, pc);
     }
-    for (int i = 8; i < NUM_LOCATIONS; i++) {
-        int idx = i;
+
+    /* Location list (left side) */
+    int start = (selected_loc >= 8) ? 8 : 0;
+    for (int i = 0; i < 8; i++) {
+        int idx = start + i;
         snprintf(buf, sizeof(buf), "%s %s%s",
                  idx == selected_loc ? ">" : " ",
                  g_locations[idx].name,
                  g_locations[idx].is_hidden ? " [?]" : "");
-        gfx_draw_text_scaled(320, 74 + (i - 8) * 26, 0.46f, buf, idx == selected_loc ? gold : white);
+        gfx_draw_text_scaled(36, 68 + i * 26, 0.45f, buf, idx == selected_loc ? gold : white);
     }
 
-    gfx_draw_rect_border(40, 300, 560, 78, rgba(22, 32, 38, 0x80), rgba(110, 224, 150, 0x55));
-    gfx_draw_text_scaled(54, 310, 0.52f, g_locations[selected_loc].name, green);
-    gfx_draw_text_scaled(54, 338, 0.46f, g_locations[selected_loc].desc, white);
-    gfx_draw_text_scaled(40, 396, 0.44f, "D-Pad: Select   X: Talk to Local NPC   O/L2: Close", gold);
+    gfx_draw_rect_border(36, 300, 566, 76, rgba(22, 32, 38, 0x80), rgba(110, 224, 150, 0x55));
+    gfx_draw_text_scaled(50, 310, 0.52f, g_locations[selected_loc].name, green);
+    gfx_draw_text_scaled(50, 338, 0.45f, g_locations[selected_loc].desc, white);
+    gfx_draw_text_scaled(36, 396, 0.43f, "U/D: Select   X: Talk to NPC   R1: Bank/Upgrades   O/L2: Close", gold);
+}
+
+void gfx_render_bank(const GameWorld *w, int menu_idx) {
+    uint64_t white = rgba(242, 242, 240, 0x80);
+    uint64_t gold  = rgba(255, 216, 88, 0x80);
+    uint64_t green = rgba(96, 232, 132, 0x80);
+    uint64_t red   = rgba(242, 98, 88, 0x80);
+    char buf[160];
+
+    gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(10, 14, 22, 0x7A));
+    gfx_draw_rect_border(56, 38, 528, 372, rgba(16, 22, 34, 0x80), rgba(255, 216, 88, 0x64));
+    gfx_draw_text_scaled(80, 54, 0.60f, "VALLEY BANK & EQUIPMENT", gold);
+
+    snprintf(buf, sizeof(buf), "Cash: $%.0f    Debt: $%.0f    Rate: %.1f%%/day",
+             w->player.cash, w->player.debt, w->player.bank_interest_rate * 100.0f);
+    gfx_draw_text_scaled(80, 92, 0.47f, buf, w->player.debt > 0.0f ? red : green);
+
+    const char *items[6] = {
+        "Take $500 Bank Loan",
+        "Repay $500 Loan",
+        "Upgrade Storage (+1)        - $400",
+        "Install Irrigation (+1)     - $750",
+        "Unlock Greenhouse           - $1200",
+        "Upgrade Tractor (3x/5x Row) - $900"
+    };
+    for (int i = 0; i < 6; i++) {
+        gfx_draw_text_scaled(84, 138 + i * 34, 0.48f, items[i], i == menu_idx ? gold : white);
+        if (i == menu_idx) gfx_draw_text_scaled(66, 138 + i * 34, 0.48f, ">", gold);
+    }
+
+    snprintf(buf, sizeof(buf), "Owned: Storage Lv.%u   Irrigation Lv.%u   Greenhouse: %s   Tractor Lv.%u",
+             w->farm.storage_level, w->farm.irrigation_level,
+             w->farm.greenhouse_unlocked ? "YES" : "NO", w->farm.tractor_level);
+    gfx_draw_text_scaled(80, 356, 0.40f, buf, green);
+    gfx_draw_text_scaled(80, 382, 0.42f, "U/D: Select   X: Confirm   O: Close", gold);
+}
+
+void gfx_render_goals(const GameWorld *w) {
+    uint64_t white = rgba(242, 242, 240, 0x80);
+    uint64_t gold  = rgba(255, 216, 88, 0x80);
+    uint64_t green = rgba(96, 232, 132, 0x80);
+    char buf[160];
+
+    gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(10, 14, 22, 0x7A));
+    gfx_draw_rect_border(56, 38, 528, 372, rgba(16, 24, 28, 0x80), rgba(110, 224, 150, 0x60));
+    gfx_draw_text_scaled(80, 54, 0.58f, "GOALS & ACHIEVEMENTS", gold);
+
+    snprintf(buf, sizeof(buf), "Active Objective: Harvest %u %s  (%u/%u)  [+$120]",
+             w->player.obj_target, g_crops[w->player.obj_crop_id].name,
+             w->player.obj_progress, w->player.obj_target);
+    gfx_draw_text_scaled(80, 96, 0.46f, buf, green);
+
+    const char *names[8] = {
+        "First Harvest", "$1,000 Club", "$10,000 Baron", "50 Crops Harvested",
+        "Debt-Free", "Market Shark (25 Sold)", "Rare Crop Grower", "Full Farm Upgrades"
+    };
+    for (int i = 0; i < 8; i++) {
+        int done = (w->player.achievements & (1u << i)) != 0;
+        snprintf(buf, sizeof(buf), "[%c] %s", done ? 'X' : ' ', names[i]);
+        gfx_draw_text_scaled(84, 138 + i * 28, 0.47f, buf, done ? green : white);
+    }
+    gfx_draw_text_scaled(80, 382, 0.42f, "O/R2: Close", gold);
+}
+
+void gfx_render_help(void) {
+    uint64_t white = rgba(242, 242, 240, 0x80);
+    uint64_t gold  = rgba(255, 216, 88, 0x80);
+
+    gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(10, 14, 22, 0x7A));
+    gfx_draw_rect_border(56, 38, 528, 372, rgba(16, 22, 32, 0x80), rgba(255, 216, 88, 0x60));
+    gfx_draw_text_scaled(80, 54, 0.58f, "FARMER'S GUIDE (TUTORIAL)", gold);
+    gfx_draw_text_scaled(80, 102, 0.46f, "1. Hoe soil -> Plant Seed -> Water -> Harvest when golden.", white);
+    gfx_draw_text_scaled(80, 134, 0.46f, "2. Rotate crops to keep soil fertile and earn double yield.", white);
+    gfx_draw_text_scaled(80, 166, 0.46f, "3. Press Triangle for Harvest Exchange: watch supply/demand!", white);
+    gfx_draw_text_scaled(80, 198, 0.46f, "4. Press L2 for Valley Map, NPCs, Bank Loans & Upgrades.", white);
+    gfx_draw_text_scaled(80, 230, 0.46f, "5. Press Select to Sleep (advance day & refresh energy).", white);
+    gfx_draw_text_scaled(80, 262, 0.46f, "6. Watch the Harvest Index & rumors for market crashes.", white);
+    gfx_draw_text_scaled(80, 304, 0.46f, "L1/R1: Orbit Cam   Square: Tool   Circle: Seed   Start: Save", gold);
+    gfx_draw_text_scaled(80, 374, 0.44f, "Press X or O to close this guide.", gold);
 }
 
 void gfx_render_npc_dialog(const GameWorld *w, const GfxState *gs, int npc_idx) {
@@ -842,21 +1015,26 @@ void gfx_render_npc_dialog(const GameWorld *w, const GfxState *gs, int npc_idx) 
     gfx_draw_text_scaled(54, 392, 0.42f, "L1/R1: Next NPC   X/O: Close", rgba(180, 195, 210, 0x80));
 }
 
-void gfx_render_pause(int menu_idx, const char *status_msg) {
+void gfx_render_pause(int menu_idx, int save_slot, const char *status_msg) {
     uint64_t white = rgba(242, 242, 238, 0x80);
     uint64_t gold  = rgba(255, 216, 88, 0x80);
+    char buf[64];
 
     gfx_draw_rect(0, 0, SCR_W, SCR_H, rgba(8, 12, 18, 0x46));
-    gfx_draw_rect_border(184, 108, 272, 228, rgba(14, 20, 28, 0x7C), rgba(255, 216, 88, 0x68));
-    gfx_draw_text_scaled(268, 124, 0.62f, "PAUSED", gold);
+    gfx_draw_rect_border(172, 92, 296, 266, rgba(14, 20, 28, 0x7C), rgba(255, 216, 88, 0x68));
+    gfx_draw_text_scaled(266, 108, 0.62f, "PAUSED", gold);
 
-    gfx_draw_text_scaled(218, 170, 0.52f, menu_idx == 0 ? ">  RESUME" : "   RESUME", menu_idx == 0 ? gold : white);
-    gfx_draw_text_scaled(218, 202, 0.52f, menu_idx == 1 ? ">  SAVE (MC0)" : "   SAVE (MC0)", menu_idx == 1 ? gold : white);
-    gfx_draw_text_scaled(218, 234, 0.52f, menu_idx == 2 ? ">  LOAD (MC0)" : "   LOAD (MC0)", menu_idx == 2 ? gold : white);
-    gfx_draw_text_scaled(218, 266, 0.52f, menu_idx == 3 ? ">  TITLE" : "   TITLE", menu_idx == 3 ? gold : white);
+    gfx_draw_text_scaled(204, 152, 0.50f, menu_idx == 0 ? ">  RESUME" : "   RESUME", menu_idx == 0 ? gold : white);
+    snprintf(buf, sizeof(buf), "%s  SAVE (MC0 Slot %d)", menu_idx == 1 ? ">" : " ", save_slot + 1);
+    gfx_draw_text_scaled(204, 182, 0.50f, buf, menu_idx == 1 ? gold : white);
+    snprintf(buf, sizeof(buf), "%s  LOAD (MC0 Slot %d)", menu_idx == 2 ? ">" : " ", save_slot + 1);
+    gfx_draw_text_scaled(204, 212, 0.50f, buf, menu_idx == 2 ? gold : white);
+    gfx_draw_text_scaled(204, 242, 0.50f, menu_idx == 3 ? ">  GOALS / GUIDE" : "   GOALS / GUIDE", menu_idx == 3 ? gold : white);
+    gfx_draw_text_scaled(204, 272, 0.50f, menu_idx == 4 ? ">  TITLE" : "   TITLE", menu_idx == 4 ? gold : white);
 
+    gfx_draw_text_scaled(198, 304, 0.40f, "L/R: Switch Save Slot (1-3)", rgba(190, 205, 220, 0x80));
     if (status_msg && status_msg[0]) {
-        gfx_draw_text_scaled(214, 304, 0.46f, status_msg, rgba(96, 232, 132, 0x80));
+        gfx_draw_text_scaled(204, 328, 0.46f, status_msg, rgba(96, 232, 132, 0x80));
     }
 }
 

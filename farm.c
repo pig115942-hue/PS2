@@ -6,6 +6,7 @@ void farm_init(GameWorld *w) {
     f->storage_level = 1;
     f->greenhouse_unlocked = 0;
     f->irrigation_level = 0;
+    f->tractor_level = 0;
     f->hired_workers = 0;
 
     for (int y = 0; y < FARM_H; y++) {
@@ -28,7 +29,7 @@ void farm_init(GameWorld *w) {
     }
 }
 
-void farm_use_tool(GameWorld *w, int x, int y) {
+static void apply_single_plot(GameWorld *w, int x, int y) {
     if (x < 0 || x >= FARM_W || y < 0 || y >= FARM_H) return;
     if (w->player.energy < 2) return;
 
@@ -81,6 +82,17 @@ void farm_use_tool(GameWorld *w, int x, int y) {
                 int cid = p->crop_id;
                 int yield = (p->quality >= 1.25f) ? 2 : 1;
                 w->player.crops[cid] = (uint16_t)(w->player.crops[cid] + yield);
+                w->player.total_harvested += (uint32_t)yield;
+                w->player.achievements |= ACH_FIRST_HARVEST;
+                if (w->player.total_harvested >= 50) w->player.achievements |= ACH_HARVEST_50;
+                if (g_crops[cid].is_rare) w->player.achievements |= ACH_RARE_GROWER;
+                if (cid == w->player.obj_crop_id && w->player.obj_progress < w->player.obj_target) {
+                    w->player.obj_progress++;
+                    if (w->player.obj_progress >= w->player.obj_target) {
+                        w->player.cash += 120.0f;
+                        if (w->player.reputation < 100) w->player.reputation += 3;
+                    }
+                }
                 p->last_crop_id = (int8_t)cid;
                 p->crop_id = -1;
                 p->growth_stage = 0;
@@ -93,6 +105,13 @@ void farm_use_tool(GameWorld *w, int x, int y) {
             break;
         default:
             break;
+    }
+}
+
+void farm_use_tool(GameWorld *w, int x, int y) {
+    int reach = w->farm.tractor_level; /* 0 -> 1 tile, 1 -> 3 tiles, 2 -> 5 tiles */
+    for (int dx = -reach; dx <= reach; dx++) {
+        apply_single_plot(w, x + dx, y);
     }
 }
 

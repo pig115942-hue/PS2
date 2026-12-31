@@ -188,6 +188,25 @@ void economy_daily_tick(GameWorld *w) {
         }
     }
 
+    /* Daily bank interest & debt consequences */
+    if (w->player.debt > 0.0f) {
+        float rate = (w->player.bank_interest_rate > 0.0f) ? w->player.bank_interest_rate : 0.02f;
+        float interest = w->player.debt * rate;
+        if (w->player.cash >= interest) {
+            w->player.cash -= interest;
+        } else {
+            w->player.debt += interest;
+            if (w->player.reputation > 0) w->player.reputation--;
+        }
+    } else {
+        w->player.achievements |= ACH_DEBT_FREE;
+    }
+    if (w->player.cash >= 1000.0f)  w->player.achievements |= ACH_THOUSAND_CLUB;
+    if (w->player.cash >= 10000.0f) w->player.achievements |= ACH_TEN_K_BARON;
+    if (w->farm.greenhouse_unlocked && w->farm.irrigation_level > 0 && w->farm.tractor_level > 0) {
+        w->player.achievements |= ACH_FULL_UPGRADE;
+    }
+
     /* Tick contracts */
     for (int i = 0; i < MAX_CONTRACTS; i++) {
         if (e->contracts[i].active) {
@@ -222,6 +241,10 @@ int economy_sell_crop(GameWorld *w, int crop_id, int qty, RegionId region) {
     float payout = economy_get_price(w, crop_id, region) * (float)qty;
     w->player.crops[crop_id] = (uint16_t)(w->player.crops[crop_id] - qty);
     w->player.cash += payout;
+    w->player.total_sold += (uint32_t)qty;
+    if (w->player.total_sold >= 25) w->player.achievements |= ACH_MARKET_SHARK;
+    if (w->player.cash >= 1000.0f) w->player.achievements |= ACH_THOUSAND_CLUB;
+    if (w->player.cash >= 10000.0f) w->player.achievements |= ACH_TEN_K_BARON;
     w->econ.crops[crop_id].supply += (float)qty * 0.35f;
     w->econ.crops[crop_id].price *= 0.992f; /* Player selling pressure */
     return 1;

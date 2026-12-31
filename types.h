@@ -53,7 +53,10 @@ typedef enum {
     STATE_PAUSE,
     STATE_NPC_DIALOG,
     STATE_MAP,
-    STATE_TOWN
+    STATE_TOWN,
+    STATE_BANK,
+    STATE_HELP,
+    STATE_GOALS
 } GameState;
 
 typedef enum {
@@ -156,6 +159,7 @@ typedef struct {
     uint8_t  storage_level;    /* 1..5 reduces spoilage & adds capacity */
     uint8_t  greenhouse_unlocked;
     uint8_t  irrigation_level;
+    uint8_t  tractor_level;    /* 0=hand, 1=row(3), 2=wide(5) */
     uint8_t  hired_workers;
 } FarmState;
 
@@ -202,6 +206,15 @@ typedef struct {
     uint8_t  current_location;
     uint8_t  reputation;       /* 0..100 */
     uint8_t  energy;           /* 0..100 */
+    uint8_t  difficulty;       /* 0=Easy, 1=Normal, 2=Tycoon */
+    uint32_t total_harvested;
+    uint32_t total_sold;
+    uint32_t achievements;     /* bitmask of unlocked milestones */
+    uint8_t  obj_crop_id;      /* active daily objective target crop */
+    uint8_t  obj_target;
+    uint8_t  obj_progress;
+    uint8_t  tutorial_shown;
+    float    bank_interest_rate;
 } PlayerState;
 
 typedef struct {
@@ -227,5 +240,15 @@ extern const char         *g_season_names[4];
 extern const char         *g_weather_names[7];
 extern const char         *g_region_names[NUM_REGIONS];
 extern const char         *g_tool_names[TOOL_COUNT];
+
+/* Achievement bits */
+#define ACH_FIRST_HARVEST  (1u << 0)
+#define ACH_THOUSAND_CLUB  (1u << 1)
+#define ACH_TEN_K_BARON    (1u << 2)
+#define ACH_HARVEST_50     (1u << 3)
+#define ACH_DEBT_FREE      (1u << 4)
+#define ACH_MARKET_SHARK   (1u << 5)
+#define ACH_RARE_GROWER    (1u << 6)
+#define ACH_FULL_UPGRADE   (1u << 7)
 
 #endif /* TYPES_H */
