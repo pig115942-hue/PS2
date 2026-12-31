@@ -3,16 +3,16 @@
 
 EE_BIN = HARVEST.ELF
 EE_OBJS = \
-	src/main.o \
-	src/data_tables.o \
-	src/economy.o \
-	src/farm.o \
-	src/npc.o \
-	src/gfx.o \
-	src/input.o \
-	src/save.o
+	main.o \
+	data_tables.o \
+	economy.o \
+	farm.o \
+	npc.o \
+	gfx.o \
+	input.o \
+	save.o
 
-EE_CFLAGS += -O2 -Wall -Wno-unused-parameter -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -I$(GSKIT)/include -Isrc
+EE_CFLAGS += -O2 -Wall -Wno-unused-parameter -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -I$(GSKIT)/include -I.
 EE_LDFLAGS += -L$(PS2SDK)/ee/lib -L$(GSKIT)/lib
 EE_LIBS += -lgskit -ldmakit -lpad -lmc -lpatches -lc -lkernel -lm
 
